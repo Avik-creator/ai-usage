@@ -20,8 +20,7 @@ export default function App() {
 
       <header className="topbar">
         <div className="topbar-left">
-          <span className="app-name">OpenUsage</span>
-          <span className="app-version">0.6.23</span>
+          <span className="app-name">AI Usage</span>
         </div>
         <div className="topbar-right">
           <button
@@ -47,7 +46,6 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        <span className="footer-brand">OpenUsage 0.6.23</span>
         <span className="footer-countdown">Next update in {formatCountdown(nextUpdateIn)}</span>
       </footer>
     </div>

@@ -320,9 +320,40 @@ func (a *App) fetchClaude() ([]UsageLine, string) {
 		return nil, fmt.Sprintf("API error (HTTP %d)", resp.StatusCode)
 	}
 
+	fmt.Fprintf(os.Stderr, "[claude-usage] raw: %s\n", string(respBody))
+
+	var raw map[string]interface{}
+	json.Unmarshal(respBody, &raw)
+
 	var usage claudeUsageResp
 	if json.Unmarshal(respBody, &usage) != nil {
 		return nil, "parse error"
+	}
+
+	// Detect if utilization is 0-1 (fraction) or 0-100 (percentage)
+	// by checking any non-nil band's raw value
+	utilIsFraction := false
+	for _, key := range []string{"five_hour", "seven_day", "seven_day_sonnet", "seven_day_omelette"} {
+		if band, ok := raw[key].(map[string]interface{}); ok {
+			if u, ok := band["utilization"].(float64); ok && u >= 0 && u <= 1 {
+				utilIsFraction = true
+				break
+			}
+		}
+	}
+
+	clampAndRem := func(u float64) float64 {
+		if utilIsFraction {
+			u = u * 100
+		}
+		rem := 100 - u
+		if rem < 0 {
+			rem = 0
+		}
+		if rem > 100 {
+			rem = 100
+		}
+		return rem
 	}
 
 	if plan != "" {
@@ -335,28 +366,28 @@ func (a *App) fetchClaude() ([]UsageLine, string) {
 
 	var lines []UsageLine
 	if usage.FiveHour != nil {
-		rem := 100 - usage.FiveHour.Utilization
+		rem := clampAndRem(usage.FiveHour.Utilization)
 		lines = append(lines, UsageLine{
 			Type: "progress", Label: "Session", Used: rem, Limit: 100, Unit: "%",
 			ResetAt: formatISOReset(usage.FiveHour.ResetsAt),
 		})
 	}
 	if usage.SevenDay != nil {
-		rem := 100 - usage.SevenDay.Utilization
+		rem := clampAndRem(usage.SevenDay.Utilization)
 		lines = append(lines, UsageLine{
 			Type: "progress", Label: "Weekly", Used: rem, Limit: 100, Unit: "%",
 			ResetAt: formatISOReset(usage.SevenDay.ResetsAt),
 		})
 	}
 	if usage.SevenDaySonnet != nil {
-		rem := 100 - usage.SevenDaySonnet.Utilization
+		rem := clampAndRem(usage.SevenDaySonnet.Utilization)
 		lines = append(lines, UsageLine{
 			Type: "progress", Label: "Sonnet", Used: rem, Limit: 100, Unit: "%",
 			ResetAt: formatISOReset(usage.SevenDaySonnet.ResetsAt),
 		})
 	}
 	if usage.SevenDayOmelette != nil {
-		rem := 100 - usage.SevenDayOmelette.Utilization
+		rem := clampAndRem(usage.SevenDayOmelette.Utilization)
 		lines = append(lines, UsageLine{
 			Type: "progress", Label: "Claude Design", Used: rem, Limit: 100, Unit: "%",
 			ResetAt: formatISOReset(usage.SevenDayOmelette.ResetsAt),
@@ -879,9 +910,29 @@ func formatResetAt(unixSec int64) string {
 	if unixSec <= 0 {
 		return ""
 	}
-	t := time.Unix(unixSec, 0)
+	return formatDurFromNow(time.Unix(unixSec, 0))
+}
+
+func parseISO(s string) (time.Time, error) {
+	for _, layout := range []string{
+		"2006-01-02T15:04:05.999999999Z07:00",
+		"2006-01-02T15:04:05Z07:00",
+		time.RFC3339Nano,
+		time.RFC3339,
+	} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("cannot parse: %s", s)
+}
+
+func formatDurFromNow(t time.Time) string {
 	dur := time.Until(t)
 	if dur < 0 {
+		return "resets now"
+	}
+	if dur < time.Minute {
 		return "resets now"
 	}
 	if dur < time.Hour {
@@ -890,28 +941,23 @@ func formatResetAt(unixSec int64) string {
 	if dur < 24*time.Hour {
 		return fmt.Sprintf("resets in %dh %dm", int(dur.Hours()), int(dur.Minutes())%60)
 	}
-	return fmt.Sprintf("resets %s", t.Format("Jan 2 15:04"))
+	days := int(dur.Hours()) / 24
+	hours := int(dur.Hours()) % 24
+	if hours > 0 {
+		return fmt.Sprintf("resets in %dd %dh", days, hours)
+	}
+	return fmt.Sprintf("resets in %dd", days)
 }
 
 func formatISOReset(iso string) string {
 	if iso == "" {
 		return ""
 	}
-	t, err := time.Parse(time.RFC3339, iso)
+	t, err := parseISO(iso)
 	if err != nil {
 		return ""
 	}
-	dur := time.Until(t)
-	if dur < 0 {
-		return "resets now"
-	}
-	if dur < time.Hour {
-		return fmt.Sprintf("resets in %dm", int(dur.Minutes()))
-	}
-	if dur < 24*time.Hour {
-		return fmt.Sprintf("resets in %dh %dm", int(dur.Hours()), int(dur.Minutes())%60)
-	}
-	return fmt.Sprintf("resets %s", t.Format("Jan 2 15:04"))
+	return formatDurFromNow(t)
 }
 
 func formatResetAtMs(unixMsStr string) string {
