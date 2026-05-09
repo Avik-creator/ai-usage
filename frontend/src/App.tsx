@@ -1,11 +1,18 @@
-import { useState } from "react";
 import { useUsage } from "./hooks/useUsage";
 import { ProviderCard } from "./components/ProviderCard";
-import { Quit, WindowHide } from "../wailsjs/runtime/runtime";
+import { WindowHide } from "../wailsjs/runtime/runtime";
 import "./App.css";
 
+function formatCountdown(seconds: number): string {
+  if (seconds <= 0) return "now";
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  const m = Math.floor(seconds / 60);
+  const s = Math.ceil(seconds % 60);
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
+}
+
 export default function App() {
-  const { statuses, lastUpdated, isRefreshing, refresh } = useUsage();
+  const { statuses, isRefreshing, refresh, nextUpdateIn } = useUsage();
 
   return (
     <div className="app">
@@ -13,8 +20,8 @@ export default function App() {
 
       <header className="topbar">
         <div className="topbar-left">
-          <span className="app-glyph">◈</span>
-          <span className="app-name">AI Usage</span>
+          <span className="app-name">OpenUsage</span>
+          <span className="app-version">0.6.23</span>
         </div>
         <div className="topbar-right">
           <button
@@ -37,18 +44,12 @@ export default function App() {
             <ProviderCard key={p.id} provider={p} />
           ))}
         </div>
-
-        {lastUpdated && (
-          <div className="footer-ts">
-            updated{" "}
-            {lastUpdated.toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            })}
-          </div>
-        )}
       </main>
+
+      <footer className="footer">
+        <span className="footer-brand">OpenUsage 0.6.23</span>
+        <span className="footer-countdown">Next update in {formatCountdown(nextUpdateIn)}</span>
+      </footer>
     </div>
   );
 }

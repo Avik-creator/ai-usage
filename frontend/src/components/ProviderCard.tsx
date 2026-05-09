@@ -7,58 +7,48 @@ interface Props {
 }
 
 function ProgressLine({ line, color }: { line: UsageLine; color: string }) {
-  const pct = line.limit ? Math.min((line.used ?? 0) / line.limit, 1) * 100 : 0;
-  const isWarning = pct > 80;
-  const isDanger = pct > 95;
+  const remaining = line.used ?? 0;
+  const limit = line.limit ?? 100;
+  const pct = limit > 0 ? (remaining / limit) * 100 : 0;
+  const isWarning = pct < 20;
+  const isDanger = pct < 5;
+
+  let displayValue: string;
+  if (line.unit === "$") {
+    const remainingDollars = remaining / 100;
+    const limitDollars = limit / 100;
+    displayValue = `$${remainingDollars.toFixed(2)} / $${limitDollars.toFixed(2)} left`;
+  } else if (line.unit === "%") {
+    displayValue = `${Math.round(remaining)}% left`;
+  } else {
+    displayValue = `${remaining.toLocaleString()} / ${limit.toLocaleString()} ${line.unit}`;
+  }
 
   return (
     <div className="usage-line usage-line--progress">
-      <div className="usage-line-header">
+      <div className="usage-line-row">
         <span className="usage-line-label">{line.label}</span>
-        <div className="usage-line-right">
-          <span
-            className="usage-line-value"
-            style={{ color: isDanger ? "#f87171" : isWarning ? "#fb923c" : color }}
-          >
-            {formatUsed(line)} / {formatLimit(line)}
-          </span>
-          {line.resetAt && <span className="usage-line-reset">{line.resetAt}</span>}
-        </div>
+        <span
+          className="usage-line-value"
+          style={{ color: isDanger ? "#f87171" : isWarning ? "#fb923c" : "rgba(255,255,255,0.85)" }}
+        >
+          {displayValue}
+        </span>
       </div>
       <div className="progress-track">
         <div
           className="progress-fill"
           style={{
-            width: `${pct}%`,
+            width: `${Math.min(pct, 100)}%`,
             background: isDanger
               ? "linear-gradient(90deg, #ef4444, #f87171)"
               : isWarning
                 ? "linear-gradient(90deg, #f97316, #fb923c)"
-                : `linear-gradient(90deg, ${color}cc, ${color})`,
+                : `linear-gradient(90deg, ${color}99, ${color})`,
           }}
         />
       </div>
-    </div>
-  );
-}
-
-function formatUsed(line: UsageLine): string {
-  if (line.unit === "$") return `$${line.used?.toFixed(2)}`;
-  if (line.unit === "%") return `${Math.round(line.used ?? 0)}%`;
-  return `${line.used?.toLocaleString()}`;
-}
-
-function formatLimit(line: UsageLine): string {
-  if (line.unit === "$") return `$${line.limit?.toFixed(2)}`;
-  if (line.unit === "%") return "100%";
-  return `${line.limit?.toLocaleString()} ${line.unit}`;
-}
-
-function StatLine({ line }: { line: UsageLine }) {
-  return (
-    <div className="usage-line usage-line--stat">
-      <span className="usage-line-label">{line.label}</span>
-      <span className="usage-line-value mono">{line.value}</span>
+      {line.resetAt && <span className="usage-line-reset">{line.resetAt}</span>}
     </div>
   );
 }
@@ -66,30 +56,22 @@ function StatLine({ line }: { line: UsageLine }) {
 function TextLine({ line }: { line: UsageLine }) {
   return (
     <div className="usage-line usage-line--text">
-      <span className="usage-line-label dim">{line.label}</span>
+      {line.label && <span className="usage-line-label dim">{line.label}</span>}
       <span className="usage-line-value dim">{line.value}</span>
     </div>
   );
 }
 
 export function ProviderCard({ provider }: Props) {
+  const displayName = provider.plan ? `${provider.name} ${provider.plan}` : provider.name;
+
   return (
     <div className={`provider-card${provider.loading ? " provider-card--loading" : ""}`}>
       <div className="provider-header">
         <div className="provider-icon" style={{ color: provider.color }}>
           {provider.icon}
         </div>
-        <div className="provider-meta">
-          <span className="provider-name">{provider.name}{provider.plan ? ` ${provider.plan}` : ""}</span>
-          {provider.fetchedAt && (
-            <span className="provider-time">
-              {new Date(provider.fetchedAt as string).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </span>
-          )}
-        </div>
+        <span className="provider-name">{displayName}</span>
         {provider.loading && <div className="spinner" style={{ borderTopColor: provider.color }} />}
       </div>
 
@@ -100,12 +82,10 @@ export function ProviderCard({ provider }: Props) {
           <div className="skeleton-lines">
             <div className="skeleton" />
             <div className="skeleton skeleton--short" />
-            <div className="skeleton" />
           </div>
         ) : (
           (provider.lines ?? []).map((line: main.UsageLine, i: number) => {
             if (line.type === "progress") return <ProgressLine key={i} line={line} color={provider.color} />;
-            if (line.type === "stat") return <StatLine key={i} line={line} />;
             return <TextLine key={i} line={line} />;
           })
         )}
